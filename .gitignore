@@ -29,3 +29,7 @@ env/
 .env
 __pycache__/
 *.pyc
+
+# Generated scan data (may contain API keys and PII)
+reports/
+sessions.json
