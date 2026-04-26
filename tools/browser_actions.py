@@ -73,8 +73,8 @@ class BrowserActions:
             except TimeoutError:
                 self.logger.warning(f"Element not visible, but attempting to click anyway: {selector}")
             
-            # Click the element
-            page.click(selector)
+            # Click the element with a short timeout so missing elements fail fast
+            page.click(selector, timeout=5000)
             
             # Wait for network to be idle
             wait_for_network_idle(page)
@@ -106,12 +106,11 @@ class BrowserActions:
                 page.wait_for_selector(selector, state="visible", timeout=5000)
             except TimeoutError:
                 self.logger.warning(f"Element not visible, but attempting to fill anyway: {selector}")
-            
-            # Clear the field first
-            page.fill(selector, "")
-            
-            # Fill the field
-            page.fill(selector, value)
+
+            # Clear the field first, then fill — both with a short timeout so a
+            # missing element fails fast rather than blocking for 90 seconds.
+            page.fill(selector, "", timeout=5000)
+            page.fill(selector, value, timeout=5000)
             
             self.actions_performed += 1
             

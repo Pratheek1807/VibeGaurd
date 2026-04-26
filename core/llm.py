@@ -1,6 +1,8 @@
 from typing import Dict, List, Any, Optional, Union
 import os
 import json
+import re
+import time
 import requests
 
 # Import LLM providers
@@ -17,16 +19,37 @@ class LLMProvider:
         self.provider = provider.lower()
         self.model = model
         self.logger = get_logger()
-        
+
         # Use provided API keys if available, otherwise fall back to environment variables
         self.openai_api_key = openai_api_key or os.getenv("OPENAI_API_KEY")
         self.anthropic_api_key = anthropic_api_key or os.getenv("ANTHROPIC_API_KEY")
-        
+        self.groq_api_key = os.getenv("GROQ_API_KEY")
+        self.gemini_api_key = os.getenv("GEMINI_API_KEY")
+
         # Initialize appropriate client
         if self.provider == "openai":
             self.client = OpenAI(api_key=self.openai_api_key)
             if not self.model.startswith("gpt-"):
                 self.model = "gpt-4o"  # Default to GPT-4o if not specified correctly
+        elif self.provider == "gemini":
+            if not self.gemini_api_key:
+                raise ValueError("GEMINI_API_KEY environment variable is not set. Get a free key at https://aistudio.google.com/apikey")
+            # Gemini exposes an OpenAI-compatible endpoint — reuse the same client
+            self.client = OpenAI(
+                api_key=self.gemini_api_key,
+                base_url="https://generativelanguage.googleapis.com/v1beta/openai/"
+            )
+            if not self.model or self.model == "gpt-4o":
+                self.model = "gemini-2.0-flash"
+        elif self.provider == "groq":
+            if not self.groq_api_key:
+                raise ValueError("GROQ_API_KEY environment variable is not set. Get a free key at https://console.groq.com")
+            self.client = OpenAI(
+                api_key=self.groq_api_key,
+                base_url="https://api.groq.com/openai/v1"
+            )
+            if not self.model or self.model == "gpt-4o":
+                self.model = "llama-3.1-8b-instant"  # Higher free-tier limits (20k TPM vs 6k)
         elif self.provider == "anthropic":
             try:
                 # Try with the modern Anthropic API client structure
@@ -70,14 +93,14 @@ class LLMProvider:
                 raise ValueError(f"Failed to connect to Ollama server at {self.ollama_base_url}. "
                                  f"Make sure Ollama is running and accessible. Error: {str(e)}")
         else:
-            raise ValueError(f"Unsupported provider: {provider}. Use 'openai', 'anthropic', or 'ollama'.")
+            raise ValueError(f"Unsupported provider: {provider}. Use 'openai', 'anthropic', 'ollama', 'groq', or 'gemini'.")
         
         self.logger.info(f"Initialized LLM provider: {self.provider} with model: {self.model}")
     
     def chat_completion(self, messages: List[Dict[str, str]], temperature: float = 0.7, tools: Optional[List[Dict]] = None, json_mode: bool = False) -> Dict[str, Any]:
         """Generate a chat completion using the configured provider."""
         try:
-            if self.provider == "openai":
+            if self.provider in ("openai", "groq", "gemini"):
                 return self._openai_completion(messages, temperature, tools, json_mode)
             elif self.provider == "anthropic":
                 return self._anthropic_completion(messages, temperature, tools, json_mode)
@@ -88,23 +111,34 @@ class LLMProvider:
             raise
     
     def _openai_completion(self, messages: List[Dict[str, str]], temperature: float, tools: Optional[List[Dict]], json_mode: bool) -> Union[Dict[str, Any], Any]:
-        """Generate a completion using OpenAI."""
+        """Generate a completion using OpenAI/Groq/Gemini with automatic 429 retry."""
         kwargs = {
             "model": self.model,
             "messages": messages,
             "temperature": temperature,
         }
-        
+
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
-        
+
         if tools:
             kwargs["tools"] = tools
-        
-        response = self.client.chat.completions.create(**kwargs)
-        
-        # Return the raw response object to better handle OpenAI's client structure
-        return response
+
+        max_retries = 4
+        for attempt in range(max_retries):
+            try:
+                return self.client.chat.completions.create(**kwargs)
+            except Exception as e:
+                error_str = str(e)
+                is_rate_limit = "429" in error_str or "RESOURCE_EXHAUSTED" in error_str or "rate_limit" in error_str.lower()
+                if is_rate_limit and attempt < max_retries - 1:
+                    # Parse retryDelay from Gemini/Groq error message (e.g. "retryDelay: '22s'")
+                    delay_match = re.search(r"retryDelay['\": ]+(\d+)", error_str)
+                    wait = int(delay_match.group(1)) + 2 if delay_match else (30 * (attempt + 1))
+                    self.logger.warning(f"Rate limit hit on {self.provider}, retrying in {wait}s (attempt {attempt + 1}/{max_retries})")
+                    time.sleep(wait)
+                    continue
+                raise
     
     def _ollama_completion(self, messages: List[Dict[str, str]], temperature: float, tools: Optional[List[Dict]], json_mode: bool) -> Union[Dict[str, Any], Any]:
         """Generate a completion using Ollama."""

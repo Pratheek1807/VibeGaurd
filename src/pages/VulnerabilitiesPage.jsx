@@ -1,120 +1,138 @@
 import React, { useState } from 'react'
+import { ShieldOff, X } from 'lucide-react'
 import { useScan } from '../context/ScanContext'
-import { ShieldAlert } from 'lucide-react'
+
+const SEV = {
+  critical: { color: '#ff4560', bg: 'rgba(255,69,96,0.08)',  border: 'rgba(255,69,96,0.2)' },
+  high:     { color: '#f5a623', bg: 'rgba(245,166,35,0.08)', border: 'rgba(245,166,35,0.2)' },
+  medium:   { color: '#7b61ff', bg: 'rgba(123,97,255,0.08)', border: 'rgba(123,97,255,0.2)' },
+  low:      { color: '#4a6a80', bg: 'rgba(74,106,128,0.08)', border: 'rgba(74,106,128,0.2)' },
+  info:     { color: '#00b4d8', bg: 'rgba(0,180,216,0.08)',  border: 'rgba(0,180,216,0.2)' },
+}
+
+const SevBadge = ({ severity }) => {
+  const s = SEV[severity] || SEV.low
+  return (
+    <span className='font-mono text-[10px] font-bold px-2 py-0.5 rounded'
+      style={{ color: s.color, background: s.bg, border: `1px solid ${s.border}` }}>
+      {severity?.toUpperCase()}
+    </span>
+  )
+}
+
+const FILTERS = [
+  { label: 'All',      value: 'all',      color: '#c8dce8' },
+  { label: 'Critical', value: 'critical', color: '#ff4560' },
+  { label: 'High',     value: 'high',     color: '#f5a623' },
+  { label: 'Medium',   value: 'medium',   color: '#7b61ff' },
+  { label: 'Low',      value: 'low',      color: '#4a6a80' },
+  { label: 'Info',     value: 'info',     color: '#00b4d8' },
+]
 
 const VulnerabilitiesPage = () => {
   const { findings } = useScan()
   const [filter, setFilter] = useState('all')
   const [selected, setSelected] = useState(null)
 
-  const filtered = filter === 'all' 
-    ? findings 
-    : findings.filter(f => f.severity === filter)
+  const filtered = filter === 'all' ? findings : findings.filter(f => f.severity === filter)
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className='flex flex-col gap-6'>
 
-      {/* Page Header */}
-      <div className="flex items-end justify-between">
+      {/* Header */}
+      <div className='flex items-end justify-between'>
         <div>
-          <h1 className="text-2xl font-extrabold text-white tracking-tight">
-            Vulnerability <span className="text-[#00f5a0]">Explorer</span>
+          <h1 className='text-2xl font-extrabold text-white tracking-tight'>
+            Vulnerability <span style={{ color: '#00f5a0' }}>Explorer</span>
           </h1>
-          <p className="font-mono text-[11px] text-[#4a6a80] mt-1">
+          <p className='font-mono text-[11px] mt-1' style={{ color: '#4a6a80' }}>
             $ vibeguard findings --list --sort severity
           </p>
         </div>
-        <span className="font-mono text-[11px] text-[#4a6a80] border border-[#1a2e44] px-3 py-1 rounded">
-          {findings.length} total findings
+        <span className='font-mono text-[10px] px-3 py-1 rounded-lg'
+          style={{ color: '#4a6a80', border: '1px solid #1a2e44' }}>
+          {findings.length} total
         </span>
       </div>
 
       {/* Filter Bar */}
-      <div className="flex items-center gap-2">
-        {[
-          { label: 'ALL', value: 'all', color: '#c8dce8' },
-          { label: 'CRITICAL', value: 'critical', color: '#ff4560' },
-          { label: 'HIGH', value: 'high', color: '#f5a623' },
-          { label: 'MEDIUM', value: 'medium', color: '#7b61ff' },
-          { label: 'LOW', value: 'low', color: '#4a6a80' },
-        ].map((f) => (
-          <button
-            key={f.value}
-            onClick={() => setFilter(f.value)}
-            className="font-mono text-[11px] px-4 py-1.5 rounded-md border transition-all duration-200"
-            style={{
-              color: filter === f.value ? f.color : '#4a6a80',
-              borderColor: filter === f.value ? f.color : '#1a2e44',
-              background: filter === f.value ? `${f.color}15` : 'transparent'
-            }}>
-            {f.label}
-            <span className="ml-2 text-[10px]">
-              {f.value === 'all' 
-                ? findings.length 
-                : findings.filter(x => x.severity === f.value).length}
-            </span>
-          </button>
-        ))}
+      <div className='flex items-center gap-2'>
+        {FILTERS.map((f) => {
+          const count = f.value === 'all' ? findings.length : findings.filter(x => x.severity === f.value).length
+          const active = filter === f.value
+          return (
+            <button
+              key={f.value}
+              onClick={() => setFilter(f.value)}
+              className='flex items-center gap-1.5 font-mono text-[11px] px-3 py-1.5 rounded-lg border transition-all duration-150'
+              style={{
+                color: active ? f.color : '#4a6a80',
+                borderColor: active ? f.color : '#1a2e44',
+                background: active ? `${f.color}12` : 'transparent',
+              }}>
+              {f.label}
+              <span className='font-mono text-[10px] px-1.5 py-0.5 rounded-full'
+                style={{
+                  background: active ? `${f.color}20` : 'rgba(74,106,128,0.15)',
+                  color: active ? f.color : '#4a6a80'
+                }}>
+                {count}
+              </span>
+            </button>
+          )
+        })}
       </div>
 
-      {/* Main Content */}
-      <div className="flex gap-5">
+      {/* Content */}
+      <div className='flex gap-5'>
 
-        {/* Vulnerability Table */}
-        <div className="flex-1 rounded-xl border border-[#1a2e44] bg-[#0b1520] overflow-hidden">
-          
-          <div className="px-5 py-4 border-b border-[#1a2e44]">
-            <h2 className="text-sm font-bold text-white">
-              {filtered.length} {filter === 'all' ? 'Total' : filter.toUpperCase()} Findings
+        {/* Table */}
+        <div className='flex-1 rounded-xl overflow-hidden min-w-0'
+          style={{ background: '#0b1520', border: '1px solid #1a2e44' }}>
+          <div className='px-5 py-3' style={{ borderBottom: '1px solid #1a2e44' }}>
+            <h2 className='text-sm font-bold text-white'>
+              {filtered.length} {filter === 'all' ? 'Total' : filter.charAt(0).toUpperCase() + filter.slice(1)} Findings
             </h2>
           </div>
 
           {filtered.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-48 gap-3">
-              <ShieldAlert size={32} className="text-[#1a2e44]" />
-              <p className="font-mono text-[11px] text-[#4a6a80]">
+            <div className='flex flex-col items-center justify-center py-16 gap-3'>
+              <ShieldOff size={36} style={{ color: '#1a2e44' }} />
+              <p className='font-mono text-[11px]' style={{ color: '#4a6a80' }}>
                 {findings.length === 0 ? 'No scan results yet' : 'No findings for this filter'}
               </p>
             </div>
           ) : (
-            <table className="w-full">
+            <table className='w-full'>
               <thead>
-                <tr className="border-b border-[#1a2e44]">
-                  <th className="text-left font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase px-5 py-3">Title</th>
-                  <th className="text-left font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase px-5 py-3">Severity</th>
-                  <th className="text-left font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase px-5 py-3">Type</th>
-                  <th className="text-left font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase px-5 py-3">Validated</th>
+                <tr style={{ borderBottom: '1px solid #1a2e44' }}>
+                  {['Title', 'Severity', 'Type', 'Validated'].map(h => (
+                    <th key={h} className='text-left font-mono text-[10px] tracking-widest uppercase px-5 py-3'
+                      style={{ color: '#4a6a80' }}>
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((finding, i) => (
+                {filtered.map((f, i) => (
                   <tr
                     key={i}
-                    onClick={() => setSelected(finding)}
-                    className={`border-b border-[#1a2e44] cursor-pointer transition-colors ${
-                      selected?.title === finding.title
-                        ? 'bg-[#00f5a0]/5'
-                        : 'hover:bg-white/5'
-                    }`}
-                  >
-                    <td className="px-5 py-3 text-sm text-[#c8dce8] max-w-[200px] truncate">
-                      {finding.title}
-                    </td>
-                    <td className="px-5 py-3">
-                      <span className="text-[10px] font-mono font-bold px-2 py-1 rounded"
-                        style={{
-                          color: finding.severity === 'critical' ? '#ff4560' : finding.severity === 'high' ? '#f5a623' : finding.severity === 'medium' ? '#7b61ff' : '#4a6a80',
-                          background: finding.severity === 'critical' ? 'rgba(255,69,96,0.1)' : finding.severity === 'high' ? 'rgba(245,166,35,0.1)' : finding.severity === 'medium' ? 'rgba(123,97,255,0.1)' : 'rgba(74,106,128,0.1)'
-                        }}>
-                        {finding.severity?.toUpperCase()}
-                      </span>
-                    </td>
-                    <td className="px-5 py-3 text-xs font-mono text-[#4a6a80] max-w-[150px] truncate">
-                      {finding.type}
-                    </td>
-                    <td className="px-5 py-3">
-                      <span className={`text-[10px] font-mono ${finding.validated ? 'text-[#00f5a0]' : 'text-[#4a6a80]'}`}>
-                        {finding.validated ? '✓ Confirmed' : '○ Unconfirmed'}
+                    onClick={() => setSelected(selected?.title === f.title ? null : f)}
+                    className='cursor-pointer transition-colors'
+                    style={{
+                      borderBottom: '1px solid #1a2e44',
+                      background: selected?.title === f.title ? 'rgba(0,245,160,0.04)' : undefined,
+                    }}
+                    onMouseEnter={e => { if (selected?.title !== f.title) e.currentTarget.style.background = 'rgba(255,255,255,0.03)' }}
+                    onMouseLeave={e => { if (selected?.title !== f.title) e.currentTarget.style.background = '' }}>
+                    <td className='px-5 py-3 text-sm max-w-[200px] truncate' style={{ color: '#c8dce8' }}>{f.title}</td>
+                    <td className='px-5 py-3'><SevBadge severity={f.severity} /></td>
+                    <td className='px-5 py-3 font-mono text-xs max-w-[140px] truncate' style={{ color: '#4a6a80' }}>{f.type}</td>
+                    <td className='px-5 py-3'>
+                      <span className='font-mono text-[10px]'
+                        style={{ color: f.validated ? '#00f5a0' : '#4a6a80' }}>
+                        {f.validated ? '✓ Confirmed' : '○ Pending'}
                       </span>
                     </td>
                   </tr>
@@ -126,49 +144,42 @@ const VulnerabilitiesPage = () => {
 
         {/* Detail Panel */}
         {selected && (
-          <div className="w-[40%] rounded-xl border border-[#1a2e44] bg-[#0b1520] p-5 flex flex-col gap-4 overflow-y-auto max-h-[600px]">
-            
-            {/* Detail Header */}
-            <div className="flex items-start justify-between">
-              <span className="text-[10px] font-mono font-bold px-2 py-1 rounded"
-                style={{
-                  color: selected.severity === 'critical' ? '#ff4560' : selected.severity === 'high' ? '#f5a623' : '#7b61ff',
-                  background: selected.severity === 'critical' ? 'rgba(255,69,96,0.1)' : selected.severity === 'high' ? 'rgba(245,166,35,0.1)' : 'rgba(123,97,255,0.1)'
-                }}>
-                {selected.severity?.toUpperCase()}
-              </span>
-              <button
-                onClick={() => setSelected(null)}
-                className="text-[#4a6a80] hover:text-white text-xs font-mono transition-colors">
-                ✕ CLOSE
+          <div className='w-[38%] shrink-0 rounded-xl p-5 flex flex-col gap-4 overflow-y-auto'
+            style={{ background: '#0b1520', border: '1px solid #1a2e44', maxHeight: '600px' }}>
+
+            <div className='flex items-start justify-between'>
+              <SevBadge severity={selected.severity} />
+              <button onClick={() => setSelected(null)}
+                className='w-6 h-6 flex items-center justify-center rounded transition-colors'
+                style={{ color: '#4a6a80' }}
+                onMouseEnter={e => e.currentTarget.style.color = '#c8dce8'}
+                onMouseLeave={e => e.currentTarget.style.color = '#4a6a80'}>
+                <X size={13} />
               </button>
             </div>
 
-            {/* Title */}
-            <p className="text-sm font-bold text-white leading-relaxed">{selected.title}</p>
+            <p className='text-sm font-bold text-white leading-snug'>{selected.title}</p>
 
-            {/* Description */}
             <div>
-              <p className="font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase mb-1">Description</p>
-              <p className="text-xs text-[#c8dce8] leading-relaxed">{selected.description}</p>
+              <p className='font-mono text-[10px] tracking-widest uppercase mb-1.5' style={{ color: '#4a6a80' }}>Description</p>
+              <p className='text-xs leading-relaxed' style={{ color: '#c8dce8' }}>{selected.description}</p>
             </div>
 
-            {/* Evidence */}
             <div>
-              <p className="font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase mb-1">Evidence</p>
-              <p className="text-[11px] font-mono text-[#00f5a0] bg-[#00f5a0]/5 border border-[#00f5a0]/20 rounded p-3 leading-relaxed">
+              <p className='font-mono text-[10px] tracking-widest uppercase mb-1.5' style={{ color: '#4a6a80' }}>Evidence</p>
+              <p className='font-mono text-[11px] leading-relaxed p-3 rounded-lg'
+                style={{ color: '#00f5a0', background: 'rgba(0,245,160,0.04)', border: '1px solid rgba(0,245,160,0.15)' }}>
                 {selected.evidence}
               </p>
             </div>
 
-            {/* Reproduction */}
             {selected.reproduction?.length > 0 && (
               <div>
-                <p className="font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase mb-2">Reproduction</p>
-                <ol className="flex flex-col gap-2">
+                <p className='font-mono text-[10px] tracking-widest uppercase mb-1.5' style={{ color: '#4a6a80' }}>Reproduction</p>
+                <ol className='flex flex-col gap-2'>
                   {selected.reproduction.map((step, i) => (
-                    <li key={i} className="flex gap-2 text-xs text-[#c8dce8]">
-                      <span className="text-[#00f5a0] font-mono font-bold shrink-0">{i + 1}.</span>
+                    <li key={i} className='flex gap-2 text-xs' style={{ color: '#c8dce8' }}>
+                      <span className='font-mono font-bold shrink-0' style={{ color: '#00f5a0' }}>{i + 1}.</span>
                       <span>{step}</span>
                     </li>
                   ))}
@@ -176,18 +187,13 @@ const VulnerabilitiesPage = () => {
               </div>
             )}
 
-            {/* Remediation */}
             <div>
-              <p className="font-mono text-[10px] text-[#4a6a80] tracking-widest uppercase mb-1">Remediation</p>
-              <p className="text-xs text-[#c8dce8] leading-relaxed">{selected.remediation}</p>
+              <p className='font-mono text-[10px] tracking-widest uppercase mb-1.5' style={{ color: '#4a6a80' }}>Remediation</p>
+              <p className='text-xs leading-relaxed' style={{ color: '#c8dce8' }}>{selected.remediation}</p>
             </div>
-
           </div>
         )}
-
       </div>
-
-
 
     </div>
   )

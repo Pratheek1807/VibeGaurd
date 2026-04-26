@@ -22,7 +22,7 @@ from utils.scan_controller import ScanController
 
 from web_api.middleware.error_handler import register_error_handlers
 from web_api.routes import (
-    session, scan, activity, report, status, static
+    session, scan, activity, report, status, static, settings
 )
 
 def create_app():
@@ -71,6 +71,7 @@ def create_app():
     report.register_routes(app, session_manager, report_manager)
     status.register_routes(app, session_manager, activity_tracker)
     static.register_routes(app)
+    settings.register_routes(app)
     
     # Start session cleanup in the background
     import threading

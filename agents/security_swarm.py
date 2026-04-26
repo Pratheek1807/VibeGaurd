@@ -102,8 +102,12 @@ class SecuritySwarm:
         vulnerabilities = []
         raw_findings = []  # Store all findings including unvalidated ones
         
+        # Cap number of tasks to avoid excessive LLM calls / rate limit hits
+        max_tasks = self.config.get("scanning", {}).get("max_tasks", 8)
+        tasks = plan.get("tasks", [])[:max_tasks]
+
         # Execute each testing task in the plan
-        for task in plan.get("tasks", []):
+        for task in tasks:
             task_type = task["type"]
             target = task.get("target", "")
             
@@ -208,29 +212,54 @@ class SecuritySwarm:
         
         self.logger.highlight(f"Security testing completed.")
         self.logger.info(f"Raw findings: {len(raw_findings)}")
-        self.logger.info(f"Validated vulnerabilities: {len([v for v in vulnerabilities if v.get('validated', False)])}")
-        self.logger.info(f"Total vulnerabilities (including test entries): {len(vulnerabilities)}")
-        
-        # For debugging purposes, check if we have any findings at all
-        if not raw_findings and not vulnerabilities:
-            self.logger.warning("No security findings or vulnerabilities detected at all")
-            # Create a test vulnerability to verify report generation
-            test_vuln = {
-                "vulnerability_type": "Test Vulnerability",
-                "severity": "info",
-                "target": url,
-                "vulnerability_found": True,
-                "validated": False,
-                "details": {
-                    "issue_type": "Test Only",
-                    "description": "This is a test vulnerability created to verify report generation.",
-                    "evidence": "No actual evidence - this is a test entry."
-                },
-                "note": "This is a test vulnerability created to verify the reporting system. It does not represent an actual security issue."
-            }
-            self.logger.warning("Created test vulnerability for report generation debugging")
-            vulnerabilities.append(test_vuln)
-        
+        self.logger.info(f"Confirmed vulnerabilities: {len([v for v in vulnerabilities if v.get('validated', False)])}")
+        self.logger.info(f"Total vulnerabilities: {len(vulnerabilities)}")
+
+        # If no confirmed vulnerabilities, surface what was tested so the dashboard isn't empty
+        if not vulnerabilities:
+            if raw_findings:
+                self.logger.info("No confirmed vulnerabilities; surfacing tested areas as info-level findings")
+                seen_types = set()
+                for rf in raw_findings:
+                    task_type = rf.get("task_type", "security")
+                    target = rf.get("target", url)
+                    if task_type not in seen_types:
+                        seen_types.add(task_type)
+                        vulnerabilities.append({
+                            "vulnerability_type": f"{task_type.upper()} Security Check",
+                            "severity": "info",
+                            "target": target,
+                            "vulnerability_found": True,
+                            "validated": False,
+                            "details": {
+                                "description": (
+                                    f"{task_type.upper()} security checks completed on {target}. "
+                                    "No exploitable vulnerabilities were confirmed during this test run. "
+                                    "This may mean the target is well-protected against this attack class, "
+                                    "or that deeper testing is needed."
+                                ),
+                                "evidence": f"{task_type.upper()} analysis performed on: {target}",
+                                "remediation": "No immediate action required. Continue regular security assessments."
+                            }
+                        })
+            else:
+                self.logger.warning("No tasks were executed — adding scan completion placeholder")
+                vulnerabilities.append({
+                    "vulnerability_type": "Security Scan Completed",
+                    "severity": "info",
+                    "target": url,
+                    "vulnerability_found": True,
+                    "validated": False,
+                    "details": {
+                        "description": (
+                            "The security scan completed without detecting any exploitable vulnerabilities. "
+                            "No testing tasks were executed, which may indicate a planning or connectivity issue."
+                        ),
+                        "evidence": f"Scan target: {url}",
+                        "remediation": "Verify the target URL is accessible and retry the scan."
+                    }
+                })
+
         return vulnerabilities
     
     def _select_agent_for_task(self, task_type: str) -> Optional[BaseAgent]:
@@ -284,10 +313,6 @@ class PlannerAgent(BaseAgent):
                                             "enum": ["high", "medium", "low"],
                                             "description": "Priority of this test"
                                         },
-                                        "details": {
-                                            "type": "object",
-                                            "description": "Additional details specific to this test type"
-                                        }
                                     },
                                     "required": ["type", "target", "priority"]
                                 }

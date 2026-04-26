@@ -54,6 +54,11 @@ class SwarmCoordinator:
         
         # Initialize Playwright browser
         self.scanner.start()
+
+        # Lock agent navigation to the target domain
+        from core.scanner_context import scanner_context
+        scanner_context.target_url = self.url
+
         _emit_progress(20, "Browser initialized, starting scan")
         
         try:

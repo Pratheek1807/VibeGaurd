@@ -71,7 +71,7 @@ const styles = {
   },
 
   main: {
-    padding: '8px 16px',
+    padding: '24px 28px',
     overflowY: 'auto'
   },
 }

@@ -6,6 +6,12 @@ import re
 import sys
 from datetime import datetime
 
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass  # python-dotenv not installed; rely on shell environment variables
+
 from core.coordinator import SwarmCoordinator
 from utils.logger import setup_logger
 from utils.config import load_config
@@ -14,7 +20,7 @@ def parse_arguments():
     parser = argparse.ArgumentParser(description="VibePenTester - Advanced AI Security Testing Agent")
     parser.add_argument("--url", type=str, required=True, help="Target URL to scan")
     parser.add_argument("--model", type=str, default="gpt-4o", help="LLM model to use")
-    parser.add_argument("--provider", type=str, default="openai", choices=["openai", "anthropic", "ollama"], help="LLM provider")
+    parser.add_argument("--provider", type=str, default="openai", choices=["openai", "anthropic", "ollama", "groq", "gemini"], help="LLM provider")
     parser.add_argument("--scope", type=str, default="url", choices=["url", "domain", "subdomain"], help="Scan scope")
     parser.add_argument("--output", type=str, default="reports", help="Output directory for reports")
     parser.add_argument("--verbose", action="store_true", help="Enable verbose logging")
@@ -36,12 +42,20 @@ def main():
     if args.provider == "ollama":
         os.environ["OLLAMA_BASE_URL"] = args.ollama_url
         logger.info(f"Using Ollama server at {args.ollama_url}")
-        
-        # If no specific model is provided, use the default from config
-        if args.model == "gpt-4o":  # This is the default model, so user didn't specify one
+        if args.model == "gpt-4o":
             default_ollama_model = config.get("llm", {}).get("ollama", {}).get("default_model", "llama3")
             logger.info(f"No specific model provided for Ollama, using default: {default_ollama_model}")
             args.model = default_ollama_model
+    elif args.provider == "groq":
+        if args.model == "gpt-4o":
+            default_groq_model = config.get("llm", {}).get("groq", {}).get("default_model", "llama-3.3-70b-versatile")
+            logger.info(f"No specific model provided for Groq, using default: {default_groq_model}")
+            args.model = default_groq_model
+    elif args.provider == "gemini":
+        if args.model == "gpt-4o":
+            default_gemini_model = config.get("llm", {}).get("gemini", {}).get("default_model", "gemini-2.0-flash")
+            logger.info(f"No specific model provided for Gemini, using default: {default_gemini_model}")
+            args.model = default_gemini_model
     
     # Prepare output directory
     # If the output directory already exists (created by scan_controller), use it directly

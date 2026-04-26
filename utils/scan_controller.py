@@ -1,10 +1,19 @@
 import os
+import sys
 import json
 import time
 import subprocess
 import threading
 import logging
 from typing import Dict, List, Any, Callable, Optional
+
+# Groq models that have been decommissioned → replacement
+_GROQ_DEPRECATED = {
+    'llama3-8b-8192':       'llama-3.1-8b-instant',
+    'llama2-70b-4096':      'llama-3.1-70b-versatile',
+    'mixtral-8x7b-32768':   'llama-3.3-70b-versatile',
+    'gemma-7b-it':          'gemma2-9b-it',
+}
 
 class ScanController:
     def __init__(self, session_manager, report_manager):
@@ -128,11 +137,12 @@ class ScanController:
                     self.logger.error(f"Error adding security activities: {str(e)}")
             
             # Run the scan process
-            self._execute_scan(url, config, report_dir, progress_callback)
-            
-            # Finalize the scan
-            self._finalize_scan(session_id, scan_id, report_dir)
-            
+            scan_succeeded = self._execute_scan(url, config, report_dir, progress_callback)
+
+            # Only finalize (mark completed + read report) when the subprocess exited cleanly
+            if scan_succeeded:
+                self._finalize_scan(session_id, scan_id, report_dir)
+
         except Exception as e:
             self.logger.error(f"Error running scan: {str(e)}")
             self.session_manager.update_scan_status(session_id, scan_id, 'error', 100)
@@ -199,24 +209,33 @@ class ScanController:
         
         return progress_callback
     
-    def _execute_scan(self, url: str, config: Dict[str, Any], 
-                    report_dir: str, progress_callback: Callable) -> None:
-        """Execute the actual scan using main.py"""
+    def _execute_scan(self, url: str, config: Dict[str, Any],
+                    report_dir: str, progress_callback: Callable) -> bool:
+        """Execute the actual scan using main.py. Returns True on success, False on failure."""
         try:
+            # Auto-upgrade decommissioned Groq models
+            provider = config.get('provider', '')
+            model = config.get('model', '')
+            if provider == 'groq' and model in _GROQ_DEPRECATED:
+                replacement = _GROQ_DEPRECATED[model]
+                self.logger.warning(f"Groq model '{model}' is decommissioned — upgrading to '{replacement}'")
+                config = dict(config)
+                config['model'] = replacement
+
             # Create a JSON config file for the scan
             config_path = os.path.join(self.report_manager.upload_folder, report_dir, 'scan_config.json')
             os.makedirs(os.path.dirname(config_path), exist_ok=True)
-            
+
             with open(config_path, 'w') as f:
                 json.dump(config, f, indent=2)
-            
+
             # Log that we're starting the scan
             self.logger.info(f"Executing scan for {url} with output to {report_dir}")
             progress_callback(10, "preparing", activity={"type": "setup", "description": f"Preparing to scan {url}"})
             
             # Setup command to run the scanner
             cmd = [
-                'venv\\Scripts\\python', '-u', 'main.py',
+                sys.executable, '-u', 'main.py',
                 '--url', url,
                 '--output', os.path.join(self.report_manager.upload_folder, report_dir)
             ]
@@ -247,6 +266,10 @@ class ScanController:
                 env['OPENAI_API_KEY'] = config.get('openai_api_key')
             if config.get('anthropic_api_key'):
                 env['ANTHROPIC_API_KEY'] = config.get('anthropic_api_key')
+            if config.get('gemini_api_key'):
+                env['GEMINI_API_KEY'] = config.get('gemini_api_key')
+            if config.get('groq_api_key'):
+                env['GROQ_API_KEY'] = config.get('groq_api_key')
             
             try:
                 # Execute the scan process
@@ -258,28 +281,28 @@ class ScanController:
                     bufsize=1,
                     env=env
                 )
-                
-                # Monitor progress from process output
-                self._monitor_process(process, progress_callback)
-                
+
+                # Monitor progress from process output; returns True on success
+                return self._monitor_process(process, progress_callback)
+
             except FileNotFoundError:
                 self.logger.error("Python executable not found or main.py is missing")
-                progress_callback(100, "error", 
+                progress_callback(100, "error",
                                  activity={"type": "error", "description": "Failed to start scanner process"})
-                raise
-                
+                return False
+
         except Exception as e:
             self.logger.error(f"Error executing scan: {str(e)}")
-            progress_callback(100, "error", 
+            progress_callback(100, "error",
                              activity={"type": "error", "description": f"Scan error: {str(e)}"})
-            raise
+            return False
     
-    def _monitor_process(self, process, progress_callback: Callable) -> None:
-        """Monitor the scan process and update progress"""
+    def _monitor_process(self, process, progress_callback: Callable) -> bool:
+        """Monitor the scan process and update progress. Returns True on success."""
         vulnerabilities = []
         action_plan = []
         last_error = None
-        
+
         try:
             # Process stdout in real-time
             for line in iter(process.stdout.readline, ''):
@@ -456,13 +479,17 @@ class ScanController:
             if exit_code != 0:
                 self.logger.error(f"Scanner process exited with code {exit_code}")
                 error_message = last_error or f"Process failed with exit code {exit_code}"
-                progress_callback(100, "error", 
+                progress_callback(100, "error",
                                 activity={"type": "error", "description": error_message})
-            
+                return False
+
+            return True
+
         except Exception as e:
             self.logger.error(f"Error monitoring scanner process: {str(e)}")
-            progress_callback(100, "error", 
+            progress_callback(100, "error",
                             activity={"type": "error", "description": f"Monitoring error: {str(e)}"})
+            return False
     
     def _finalize_scan(self, session_id: str, scan_id: str, report_dir: str) -> None:
         try:

@@ -32,6 +32,9 @@ class BaseAgent:
         self.tools = tools
         self.logger = get_logger()
         self.memory = []
+        # Skipping the follow-up call saves ~50% of LLM requests.
+        # Vulnerability detection reads tool results directly, not the follow-up summary.
+        self.skip_followup = True
     
     def think(self, input_data: Dict[str, Any], system_prompt: Optional[str] = None) -> Dict[str, Any]:
         """Process input data and generate a response with optional tool calling."""
@@ -143,13 +146,14 @@ class BaseAgent:
         for tool_msg in tool_messages:
             self.memory.append(tool_msg)
         
-        # Get a follow-up response incorporating the tool results
-        followup_response = self._get_followup_response()
-        
-        # Include the tool results and followup in the response
         response["tool_results"] = tool_results
-        response["followup_response"] = followup_response
-        
+
+        # Follow-up call is optional — skip it to halve API usage when not needed
+        if not getattr(self, 'skip_followup', False):
+            response["followup_response"] = self._get_followup_response()
+        else:
+            response["followup_response"] = {"content": ""}
+
         return response
     
     def _execute_single_tool_call(self, tool_call: Any) -> Dict[str, Any]:

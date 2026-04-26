@@ -1,4 +1,11 @@
 import logging
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
 from web_api import create_app
 
 # Disable Werkzeug logging to terminal entirely
